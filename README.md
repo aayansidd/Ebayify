@@ -288,7 +288,7 @@ The build produces zero warnings. The exit code is 0 only if every test and the 
 
 **AI / sources / contribution statement (template, fill in honestly):**
 
-> **AI use:** I used [tool name(s), e.g. Claude / Kiro] to [e.g. draft the module skeletons, suggest test cases, review invariants, help word this report]. I reviewed, compiled and ran all code myself, and I can explain every function, invariant and complexity claim.
+> **AI use:** I used claude to get sample data. I reviewed, compiled and ran all code myself, and I can explain every function, invariant and complexity claim.
 > **Sources:** eBay Help, "Automatic bidding" (proxy bidding rules). Course notes on heaps and hashing: [details]. [Any other references.]
 > **Contribution:** [Name / student ID]: [parts implemented, tested, documented]. [Partner, if any]: [parts].
 > **Verification:** All results in Sections 5 and 6 were produced by `auction.exe` on [date] and saved in `sample_output.txt`.
