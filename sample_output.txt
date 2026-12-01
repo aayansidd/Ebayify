@@ -1,0 +1,128 @@
+﻿==================== DRY TRACE ====================
+Bidders: 1=Alice 2=Bob 3=Carol 4=Dave
+
+createAuction 101 (start 50, inc 5, end 100) -> OK
+createAuction 102 (start 20, inc 2, end 60)  -> OK
+createAuction 103 (start 200, inc 10, end 150) -> OK
+global MinHeap root = auction 102 (earliest endTime 60)
+
+>> t=10 placeProxyBid(101, Alice, max 80)
+   result : OK
+   status : open price=50 leader=1 bids=1
+   heap   :
+      slot[0] bidder=1 max=80 t=10   pos[1]=0
+   invariants (heap order + pos[] sync + cached price): OK
+
+>> t=20 placeProxyBid(101, Bob, max 70)
+   result : OK
+   status : open price=75 leader=1 bids=2
+   heap   :
+      slot[0] bidder=1 max=80 t=10   pos[1]=0
+      slot[1] bidder=2 max=70 t=20   pos[2]=1
+   invariants (heap order + pos[] sync + cached price): OK
+
+>> t=30 placeProxyBid(101, Carol, max 120)
+   result : OK
+   status : open price=85 leader=3 bids=3
+   heap   :
+      slot[0] bidder=3 max=120 t=30   pos[3]=0
+      slot[1] bidder=2 max=70 t=20   pos[2]=1
+      slot[2] bidder=1 max=80 t=10   pos[1]=2
+   invariants (heap order + pos[] sync + cached price): OK
+
+>> t=35 placeProxyBid(101, Bob raises to 100)
+   result : OK
+   status : open price=105 leader=3 bids=3
+   heap   :
+      slot[0] bidder=3 max=120 t=30   pos[3]=0
+      slot[1] bidder=2 max=100 t=35   pos[2]=1
+      slot[2] bidder=1 max=80 t=10   pos[1]=2
+   invariants (heap order + pos[] sync + cached price): OK
+
+>> t=40 placeProxyBid(101, Dave, max 100) -- needs >= 105+5
+   result : ERR_BELOW_MIN
+   status : open price=105 leader=3 bids=3
+   heap   :
+      slot[0] bidder=3 max=120 t=30   pos[3]=0
+      slot[1] bidder=2 max=100 t=35   pos[2]=1
+      slot[2] bidder=1 max=80 t=10   pos[1]=2
+   invariants (heap order + pos[] sync + cached price): OK
+
+>> t=45 placeProxyBid(102, Dave, max 25) -> OK
+
+>> retractBid(101, Carol)
+   result : OK
+   status : open price=85 leader=2 bids=2
+   heap   :
+      slot[0] bidder=2 max=100 t=35   pos[2]=0
+      slot[1] bidder=1 max=80 t=10   pos[1]=1
+   invariants (heap order + pos[] sync + cached price): OK
+
+>> advanceClockAndClose(60) -> closed 1 auction(s)
+   102: closed winner=4 final=20
+   101: open price=85 leader=2 bids=2
+   103: open price=200 leader=-1 bids=0
+
+>> t=70 placeProxyBid(101, Alice raises to 100 -- ties Bob)
+   result : OK
+   status : open price=100 leader=2 bids=2
+   heap   :
+      slot[0] bidder=2 max=100 t=35   pos[2]=0
+      slot[1] bidder=1 max=100 t=70   pos[1]=1
+   invariants (heap order + pos[] sync + cached price): OK
+
+>> advanceClockAndClose(100) -> closed 1 auction(s)
+   101: closed winner=2 final=100
+   103: open price=200 leader=-1 bids=0
+
+>> t=100 placeProxyBid(101, Dave, max 500) -> ERR_CLOSED
+
+Auction 101 "Vintage Camera" [CLOSED] start=50 inc=5 end=100
+  WINNER bidder 2, final price 100
+History of auction 101 "Vintage Camera" (14 events):
+  #1  [t=0] CREATED        start price 50, increment 5
+  #2  [t=10] BID            bidder 1, proxy max 80
+  #3  [t=10] LEADER_CHANGE  nobody -> bidder 1, price 50 -> 50
+  #4  [t=20] BID            bidder 2, proxy max 70
+  #5  [t=20] PRICE_CHANGE   50 -> 75 (leader bidder 1)
+  #6  [t=30] BID            bidder 3, proxy max 120
+  #7  [t=30] LEADER_CHANGE  bidder 1 -> bidder 3, price 75 -> 85
+  #8  [t=35] BID            bidder 2, proxy max 100 (raised from 70)
+  #9  [t=35] PRICE_CHANGE   85 -> 105 (leader bidder 3)
+  #10 [t=35] RETRACT        bidder 3 withdrew proxy max 120
+  #11 [t=35] LEADER_CHANGE  bidder 3 -> bidder 2, price 105 -> 85
+  #12 [t=70] BID            bidder 1, proxy max 100 (raised from 80)
+  #13 [t=70] PRICE_CHANGE   85 -> 100 (leader bidder 2)
+  #14 [t=100] CLOSED         winner bidder 2 at final price 100
+
+History of auction 102 "Desk Lamp" (4 events):
+  #1  [t=0] CREATED        start price 20, increment 2
+  #2  [t=45] BID            bidder 4, proxy max 25
+  #3  [t=45] LEADER_CHANGE  nobody -> bidder 4, price 20 -> 20
+  #4  [t=60] CLOSED         winner bidder 4 at final price 20
+
+==================== TEST TABLE ====================
+| ID | Type | Input | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| T1 | Normal | start 50 inc 5; B1 max 80 @10; B2 max 70 @20 | OK, OK; price=75 leader=1 | OK, OK; price=75 leader=1 | PASS |
+| T2 | Boundary (cap) | B1 max 100 @10; B2 max 98 @20 (98+5 > 100) | OK; price=100 leader=1 | OK; price=100 leader=1 | PASS |
+| T3 | Boundary (tie) | B1 max 90 @10; B2 max 90 @20 | OK; price=90 leader=1 (earlier wins) | OK; price=90 leader=1 | PASS |
+| T4 | Boundary (exact min) | price 75 inc 5; B3 max 79 @30; B3 max 80 @31 | ERR_BELOW_MIN, OK; price=80 leader=1 | ERR_BELOW_MIN, OK; price=80 leader=1 | PASS |
+| T5 | Boundary (start price) | start 50; B1 max 49 @10; B1 max 50 @11 | ERR_BELOW_MIN, OK; price=50 leader=1 | ERR_BELOW_MIN, OK; price=50 leader=1 | PASS |
+| T6 | Boundary (endTime) | end 100; bid @99; bid @100; advance(99); advance(100) | OK, ERR_EXPIRED; closed 0 then 1; winner=1 final=50 | OK, ERR_EXPIRED; closed 0 then 1; winner=1 final=50 | PASS |
+| T7 | Invalid | closed auction; bid max 500; retract B1 | ERR_CLOSED, ERR_CLOSED; history unchanged | ERR_CLOSED, ERR_CLOSED; history 4->4 | PASS |
+| T8 | Invalid | bid/retract/status/history on auction 999 | ERR_NO_AUCTION x4 | ERR_NO_AUCTION, ERR_NO_AUCTION, ERR_NO_AUCTION, ERR_NO_AUCTION | PASS |
+| T9 | Invalid | B1 bidding; retractBid(B7) | ERR_NOT_BIDDING; leader=1, history unchanged | ERR_NOT_BIDDING; leader=1 history 3->3 | PASS |
+| T10 | Normal (retract) | B1 80, B2 70, B3 120 (leader @85); retract B3 | OK; price=75 leader=1 bids=2 | OK; price=75 leader=1 bids=2 | PASS |
+| T11 | Boundary (retract all) | B1 80, B2 70; retract B1; retract B2; advance(100) | price=50 leader=2; price=50 leader=-1; closed 1 winner=-1 | price=50 leader=2; price=50 leader=-1; closed 1 winner=-1 | PASS |
+| T12 | Invalid (raise rules) | leader B2 max 120 @85: B2->110, B2->124, B1->88, B1->90 | ERR_NOT_A_RAISE, ERR_NOT_A_RAISE, ERR_BELOW_MIN, OK; price=95 leader=2 | ERR_NOT_A_RAISE, ERR_NOT_A_RAISE, ERR_BELOW_MIN, OK; price=95 leader=2 | PASS |
+| T13 | Invalid (create) | create 1; dup 1; inc 0; start -1; endTime==clock | OK, ERR_DUPLICATE_AUCTION, ERR_BAD_ARGS x3 | OK, ERR_DUPLICATE_AUCTION, ERR_BAD_ARGS, ERR_BAD_ARGS, ERR_BAD_ARGS | PASS |
+| T14 | Normal (clock) | ends 500,120,300,120,90,700; advance(300) | closed 4; still open: 1 6 | closed 4; still open: 1 6 | PASS |
+| T15 | Invalid (time) | bid @40; bid @30; advance(50); bid @45; advance(10) | ERR_STALE_TIME, ERR_STALE_TIME, advance returns -1 | ERR_STALE_TIME, ERR_STALE_TIME, advance returns -1 | PASS |
+| T16 | Stress (invariant) | 200 bidders then retract every 3rd; selfCheck after each op | invariants held; bids = 200 - retracted | invariants held after every op; bids=133 | PASS |
+
+Tests passed: 16 / 16
+
+==================== STRESS (vs brute-force model) ====================
+ops=20000 accepted bids=7205 rejected bids=7812 retractions=1556 auctions closed=15
+mismatches vs reference model: 0  -> PASS
